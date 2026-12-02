@@ -53,7 +53,7 @@ const firebaseConfig = {
   appId: "1:956740783435:web:493311cb06e587f3c3ecce",
   measurementId: "G-G938LE6X3G"
 };
-const MASTER = "Bom e novo", MASTER_PASS = "1202"; // troque a senha do mestre (4 dígitos)!
+const MASTER = "Bom e novo", MASTER_PASS = "1234"; // troque a senha do mestre (4 dígitos)!
 // ==========================
 const ATTRS = {forca:"Força",agilidade:"Agilidade",presenca:"Presença",vigor:"Vigor",intelecto:"Intelecto"};
 const DICE = [5,8,10,12,20];
@@ -99,13 +99,13 @@ function loginView(){
 
 function appView(){
   clear();
-  const tabs = isMaster() ? ["👥 Jogadores","🎲 Rolagens","💬 Chat"] : ["🧍 Ficha","🎲 Dados","💬 Chat"];
+  const tabs = isMaster() ? ["👥 Jogadores","🎲 Rolagens","🗺 Mapa","💬 Chat"] : ["🧍 Ficha","🎲 Dados","🗺 Mapa","💬 Chat"];
   $("#app").innerHTML = `<header><b>${isMaster() ? "👑 Mestre" : esc(user)}</b><button id="out">Sair</button></header>
     <main id="main"></main>
     <nav>${tabs.map((t,i) => `<button data-i="${i}" class="${i===tab?"on":""}">${t}</button>`).join("")}</nav>`;
   $("#out").onclick = () => { clear(); localStorage.removeItem("rpg_user"); user = null; loginView(); };
   document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = +b.dataset.i; appView(); });
-  (isMaster() ? [players, () => rolls(true), chat] : [sheet, dicePage, chat])[tab]();
+  (isMaster() ? [players, () => rolls(true), mapa, chat] : [sheet, dicePage, mapa, chat])[tab]();
 }
 
 // ---- Mestre: jogadores + editor ----
@@ -207,6 +207,18 @@ async function approve(id){
     const b = db.batch(); s.docs.slice(i,i+400).forEach(d => b.delete(d.ref)); await b.commit();
   }
   await ref.delete();
+}
+
+// ---- Mapa ----
+let zoom = 1;
+function mapa(){
+  $("#main").innerHTML = `<div style="display:flex;gap:8px;margin-bottom:8px"><button id="zm">−</button><button id="zp">＋</button></div>
+    <div style="overflow:auto;height:calc(100% - 52px);background:#1f1b2e;border-radius:8px">
+    <img id="mi" src="mapa.png" alt="Mapa" style="width:${zoom*100}%;display:block">
+    <p id="mf" class="mut" style="display:none;padding:20px">Mapa ainda não foi adicionado</p></div>`;
+  $("#mi").onerror = e => { e.target.style.display = "none"; $("#mf").style.display = "block"; };
+  const z = d => { zoom = Math.max(1, Math.min(4, zoom + d)); $("#mi").style.width = zoom*100 + "%"; };
+  $("#zp").onclick = () => z(.5); $("#zm").onclick = () => z(-.5);
 }
 
 // ---- Chat ----
