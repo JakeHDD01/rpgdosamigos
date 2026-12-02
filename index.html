@@ -70,7 +70,7 @@ function loginView(){
   $("#app").innerHTML = `<div class="login"><h1>🎲 RPG</h1>
     <input id="n" placeholder="Nickname">
     <input id="p" type="password" inputmode="numeric" maxlength="4" placeholder="Senha (4 dígitos)">
-    <p class="mut" style="font-size:12px">Primeira vez? A senha que você digitar vira a sua.</p>
+    <p class="mut" style="font-size:12px">Seu nickname e sua senha são criados pelo mestre.</p>
     <p id="e" class="err"></p><button id="go">Entrar</button></div>`;
   $("#go").onclick = async () => {
     const e = $("#e"); let name = $("#n").value.trim(); const pass = $("#p").value.trim();
@@ -86,10 +86,10 @@ function loginView(){
         const t = new Promise((_,rej) => setTimeout(() => rej(new Error("Sem resposta do Firestore. Confira se o banco foi criado (modo de teste) e se há internet.")), 10000));
         const sn = await Promise.race([r.get(), t]);
         e.style.color = "";
-        if(!sn.exists) await Promise.race([r.set({name, pass, char:"", job:"", skills:[], attrs:{}}), t]);
-        else { const d = sn.data();
-          if(!d.pass) await r.update({pass});
-          else if(d.pass !== pass) return e.textContent = "Senha incorreta"; }
+        if(!sn.exists) return e.textContent = "Jogador não encontrado. Peça ao mestre pra criar seu perfil.";
+        const d = sn.data();
+        if(!d.pass) await r.update({pass});
+        else if(d.pass !== pass) return e.textContent = "Senha incorreta";
         e.textContent = "";
       }catch(err){ e.style.color = ""; return e.textContent = "Erro: " + (err.message || err); }
     }
@@ -110,13 +110,36 @@ function appView(){
 
 // ---- Mestre: jogadores + editor ----
 function players(){
-  $("#main").innerHTML = `<div id="l"></div>`;
+  $("#main").innerHTML = `<button id="nw" style="width:100%;margin-bottom:12px">＋ Novo jogador</button><div id="l"></div>`;
+  $("#nw").onclick = novoJogador;
   unsub.push(db.collection("users").onSnapshot(s => {
     $("#l").innerHTML = s.docs.map(d => { const m = d.data();
       return `<div class="row" data-id="${esc(d.id)}"><div><b>${esc(m.name || d.id)}</b><br><small class="mut">${m.char ? esc(m.char)+" • "+esc(m.job) : "Sem ficha"}</small></div>✏️</div>`;
     }).join("") || `<p class="mut">Nenhum jogador ainda</p>`;
     document.querySelectorAll(".row[data-id]").forEach(r => r.onclick = () => editor(r.dataset.id));
   }));
+}
+
+function novoJogador(){
+  clear();
+  $("#main").innerHTML = `<button id="bk" class="ghost">← Voltar</button><h3>Novo jogador</h3>
+    ${fld("nn","Nickname","")}${fld("np","Senha (4 números)","")}
+    <p id="ne" class="err"></p><button id="nc" style="width:100%">Criar e montar ficha</button>`;
+  $("#np").maxLength = 4; $("#np").inputMode = "numeric";
+  $("#bk").onclick = appView;
+  $("#nc").onclick = async () => {
+    const name = $("#nn").value.trim(), pass = $("#np").value.trim(), e = $("#ne");
+    if(!name) return e.textContent = "Digite o nickname";
+    if(name.toLowerCase() === MASTER.toLowerCase()) return e.textContent = "Esse nome é do mestre";
+    if(/[\/]/.test(name)) return e.textContent = "Não use / no nome";
+    if(!/^\d{4}$/.test(pass)) return e.textContent = "A senha precisa ter 4 números";
+    try{
+      const r = db.collection("users").doc(name.toLowerCase());
+      if((await r.get()).exists) return e.textContent = "Já existe um jogador com esse nickname";
+      await r.set({name, pass, char:"", job:"", skills:[], attrs:{}});
+      editor(name.toLowerCase());
+    }catch(err){ e.textContent = "Erro: " + (err.message || err); }
+  };
 }
 
 async function editor(id){
