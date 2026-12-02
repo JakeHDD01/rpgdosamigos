@@ -53,7 +53,7 @@ const firebaseConfig = {
   appId: "1:956740783435:web:493311cb06e587f3c3ecce",
   measurementId: "G-G938LE6X3G"
 };
-const MASTER = "Mestre", CODE = "1234"; // troque o código!
+const MASTER = "Bom e novo", MASTER_PASS = "1234"; // troque a senha do mestre (4 dígitos)!
 // ==========================
 const ATTRS = {forca:"Força",agilidade:"Agilidade",presenca:"Presença",vigor:"Vigor",intelecto:"Intelecto"};
 const DICE = [5,8,10,12,20];
@@ -68,26 +68,30 @@ const fld = (id,label,val,type="text") => `<label>${label}<input id="${id}" type
 
 function loginView(){
   $("#app").innerHTML = `<div class="login"><h1>🎲 RPG</h1>
-    <input id="n" placeholder="Nome de usuário">
-    <input id="c" type="password" placeholder="Código do mestre" style="display:none">
+    <input id="n" placeholder="Nickname">
+    <input id="p" type="password" inputmode="numeric" maxlength="4" placeholder="Senha (4 dígitos)">
+    <p class="mut" style="font-size:12px">Primeira vez? A senha que você digitar vira a sua.</p>
     <p id="e" class="err"></p><button id="go">Entrar</button></div>`;
-  const n = $("#n"), c = $("#c");
-  n.oninput = () => c.style.display = n.value.trim().toLowerCase() === MASTER.toLowerCase() ? "block" : "none";
   $("#go").onclick = async () => {
-    let name = n.value.trim();
-    if(!name) return $("#e").textContent = "Digite um nome";
+    const e = $("#e"); let name = $("#n").value.trim(); const pass = $("#p").value.trim();
+    if(!name) return e.textContent = "Digite seu nickname";
+    if(!/^\d{4}$/.test(pass)) return e.textContent = "A senha precisa ter 4 números";
     if(name.toLowerCase() === MASTER.toLowerCase()){
-      if(c.value !== CODE) return $("#e").textContent = "Código incorreto";
+      if(pass !== MASTER_PASS) return e.textContent = "Senha incorreta";
       name = MASTER;
     } else {
       try{
-        $("#e").style.color = "#aaa"; $("#e").textContent = "Conectando...";
+        e.style.color = "#aaa"; e.textContent = "Conectando...";
         const r = db.collection("users").doc(name.toLowerCase());
         const t = new Promise((_,rej) => setTimeout(() => rej(new Error("Sem resposta do Firestore. Confira se o banco foi criado (modo de teste) e se há internet.")), 10000));
-        const s = await Promise.race([r.get(), t]);
-        if(!s.exists) await Promise.race([r.set({name, char:"", job:"", skills:[], attrs:{}}), t]);
-        $("#e").style.color = "";
-      }catch(e){ $("#e").style.color = ""; return $("#e").textContent = "Erro: " + (e.message || e); }
+        const sn = await Promise.race([r.get(), t]);
+        e.style.color = "";
+        if(!sn.exists) await Promise.race([r.set({name, pass, char:"", job:"", skills:[], attrs:{}}), t]);
+        else { const d = sn.data();
+          if(!d.pass) await r.update({pass});
+          else if(d.pass !== pass) return e.textContent = "Senha incorreta"; }
+        e.textContent = "";
+      }catch(err){ e.style.color = ""; return e.textContent = "Erro: " + (err.message || err); }
     }
     user = name; localStorage.setItem("rpg_user", name); tab = 0; appView();
   };
@@ -122,8 +126,10 @@ async function editor(id){
     ${fld("f_char","Nome do personagem",d.char)}${fld("f_job","Profissão",d.job)}
     <h4>Perícias</h4>${[0,1,2,3].map(i => fld("s"+i,"Perícia "+(i+1),sk[i])).join("")}
     <h4>Atributos</h4>${Object.entries(ATTRS).map(([k,v]) => fld("a_"+k,v,a[k],"number")).join("")}
-    <button id="sv" style="width:100%">Salvar ficha</button>`;
+    <button id="sv" style="width:100%">Salvar ficha</button>
+    <button id="rp" class="ghost" style="width:100%;margin-top:10px">🔑 Resetar senha do jogador</button>`;
   $("#bk").onclick = appView;
+  $("#rp").onclick = async () => { await db.collection("users").doc(id).update({pass:""}); alert("Senha resetada. No próximo login, a senha digitada vira a nova."); };
   $("#sv").onclick = async () => {
     await db.collection("users").doc(id).update({
       char: $("#f_char").value.trim(), job: $("#f_job").value.trim(),
@@ -149,8 +155,13 @@ function sheet(){
 
 // ---- Dados ----
 function dicePage(){
-  $("#main").innerHTML = `<div id="ctl"></div><hr style="border-color:#2a2640"><div id="h"></div>`;
+  $("#main").innerHTML = `<div id="ctl"></div><hr style="border-color:#2a2640"><div id="clr"></div><div id="h"></div>`;
   drawCtl();
+  const cr = db.collection("clearRequests").doc(user.toLowerCase());
+  unsub.push(cr.onSnapshot(sn => {
+    $("#clr").innerHTML = sn.exists ? `<p class="mut">⏳ Pedido enviado, aguardando o mestre</p>` : `<button id="cb" class="ghost">🗑 Pedir para limpar histórico</button>`;
+    if(!sn.exists) $("#cb").onclick = () => cr.set({user, at: firebase.firestore.FieldValue.serverTimestamp()});
+  }));
   rolls(false, "#h");
 }
 function drawCtl(){
@@ -172,12 +183,30 @@ async function roll(){
     total: r.reduce((a,b) => a+b, 0), at: firebase.firestore.FieldValue.serverTimestamp()});
 }
 function rolls(all, sel="#main"){
-  if(all) $(sel).innerHTML = "";
+  let tgt = sel;
+  if(all){ $(sel).innerHTML = `<div id="rq"></div><div id="rls"></div>`; tgt = "#rls"; reqs(); }
   unsub.push(db.collection("rolls").orderBy("at","desc").limit(100).onSnapshot(s => {
     const docs = s.docs.map(d => d.data()).filter(m => all || m.user === user);
-    $(sel).innerHTML = docs.map(m => `<div class="row"><div><b>${all ? esc(m.user)+": " : ""}${m.qty}D${m.die}${m.extra ? " (+1 "+esc(m.extra)+")" : ""}</b><br><small class="mut">${m.results.join(" + ")}</small></div><span class="tot">${m.total}</span></div>`).join("")
+    $(tgt).innerHTML = docs.map(m => `<div class="row"><div><b>${all ? esc(m.user)+": " : ""}${m.qty}D${m.die}${m.extra ? " (+1 "+esc(m.extra)+")" : ""}</b><br><small class="mut">${m.results.join(" + ")}</small></div><span class="tot">${m.total}</span></div>`).join("")
       || `<p class="mut">Nenhuma rolagem ainda</p>`;
   }));
+}
+function reqs(){
+  unsub.push(db.collection("clearRequests").onSnapshot(s => {
+    $("#rq").innerHTML = s.docs.map(d => { const m = d.data();
+      return `<div class="row" style="border:1px solid #ffd166"><div><b>${esc(m.user)}</b><br><small class="mut">quer apagar o histórico de dados</small></div><div><button data-ok="${esc(d.id)}">✔</button> <button data-no="${esc(d.id)}" style="background:#3a3452">✖</button></div></div>`; }).join("");
+    document.querySelectorAll("[data-ok]").forEach(b => b.onclick = () => approve(b.dataset.ok));
+    document.querySelectorAll("[data-no]").forEach(b => b.onclick = () => db.collection("clearRequests").doc(b.dataset.no).delete());
+  }));
+}
+async function approve(id){
+  const ref = db.collection("clearRequests").doc(id);
+  const u = ((await ref.get()).data() || {}).user;
+  const s = await db.collection("rolls").where("user","==",u).get();
+  for(let i = 0; i < s.docs.length; i += 400){
+    const b = db.batch(); s.docs.slice(i,i+400).forEach(d => b.delete(d.ref)); await b.commit();
+  }
+  await ref.delete();
 }
 
 // ---- Chat ----
